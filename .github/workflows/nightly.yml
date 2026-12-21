@@ -8,7 +8,7 @@ permissions:
   contents: write           # to save new branch locations (geocode.json)
   pages: write
   id-token: write
-  issues: write             # one issue listing branches without a location (notify.mjs)
+  issues: write             # issues listing chains without prices and branches without a location (notify.mjs)
 concurrency: { group: prices, cancel-in-progress: false }
 jobs:
   prices:
@@ -33,7 +33,7 @@ jobs:
         run: node matchall.mjs
       - name: Every barcode's price at every branch, for an exact item the user picked in the app (codes.mjs)
         run: node codes.mjs
-      - name: Branches without a location (an email only when the list changes)
+      - name: Chains without prices, branches without a location (an email only when a list changes)
         run: node notify.mjs
         env: { GH_TOKEN: '${{ github.token }}' }
       - name: Save new locations

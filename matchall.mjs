@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { candidates, priceFor } from './match.mjs';
+import { candidates, priceFor, sharedCandidates } from './match.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const OUT = path.resolve(process.argv.find(a => a.startsWith('--out='))?.split('=')[1] || HERE + 'out') + '/';
@@ -27,8 +27,14 @@ fs.writeFileSync(OUT + 'products.json', JSON.stringify(products));
 const priced = Object.entries(defs).filter(([, d]) => !d.skip && !d.ask);
 // the matching items are found once per chain; each branch then only looks up its prices
 const chains = {}; let files = 0, found = 0, onSale = 0, clubbed = 0;
-const chain = c => chains[c] || (chains[c] = (() => { const items = JSON.parse(fs.readFileSync(`${OUT}items/${c}.json`));
-  return { items, cands: priced.map(([, def]) => candidates(def, items)) }; })());
+for (const c of new Set(branches.filter(b => fs.existsSync(`${OUT}prices/${b.k}.json`)).map(b => b.chain))) {
+  const items = JSON.parse(fs.readFileSync(`${OUT}items/${c}.json`));
+  chains[c] = { items, cands: priced.map(([, def]) => candidates(def, items)) };
+}
+// an item matched in one chain is the same item in every chain that sells its barcode, even where its name there is cut
+// or spelled otherwise (--no-share: each chain on its own names, as before)
+const shared = process.argv.includes('--no-share') ? 0 : sharedCandidates(priced.map(([, def]) => def), Object.values(chains), +(process.env.SHARE || 0.5));
+const chain = c => chains[c];
 for (const b of branches) {
   const file = `${OUT}prices/${b.k}.json`; if (!fs.existsSync(file)) continue;
   const { items, cands } = chain(b.chain), prices = JSON.parse(fs.readFileSync(file)), m = {};
@@ -54,6 +60,6 @@ for (const b of branches) {
   files++; found += Object.keys(m).length;
 }
 const report = JSON.parse(fs.readFileSync(OUT + 'report.json'));
-report.match = { branches: files, products: priced.length, ask: Object.keys(products).length - priced.length, perBranch: Math.round(found / (files || 1)), onSalePerBranch: Math.round(onSale / (files || 1)), clubPrices: clubbed, seconds: Math.round((Date.now() - started) / 1000) };
+report.match = { branches: files, products: priced.length, sharedByBarcode: shared, ask: Object.keys(products).length - priced.length, perBranch: Math.round(found / (files || 1)), onSalePerBranch: Math.round(onSale / (files || 1)), clubPrices: clubbed, seconds: Math.round((Date.now() - started) / 1000) };
 fs.writeFileSync(OUT + 'report.json', JSON.stringify(report, null, 1));
 console.log('matched', report.match);

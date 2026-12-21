@@ -98,6 +98,42 @@ export function candidates(def, items) {
   return out;
 }
 
+// A real barcode (11–13 digits once leading zeros go, not an in-store 2… number): the same product in every chain.
+// Shorter codes are each chain's own (one chain's 4 is delivery, another's avocado), so they are never shared.
+export const barcode = code => { const z = String(code).replace(/^0+/, ''); return /^[13-9]\d{10,12}$/.test(z) ? z : null; };
+// Adds to each chain's candidates (chains: [{items, cands}], cands per def, in defs' order) the items whose barcode other
+// chains matched to that product by name. One chain's slip (a family pack whose name lists מקופלת) must not spread to all,
+// so a barcode is shared only when at least 2 chains, and at least `share` of the chains selling it, matched it on their own.
+// The item still must pass the product's exclusions, size and pack rules on its own name; its amount is read from its own
+// name and fields, else taken from a chain that matched it. Returns how many were added.
+export function sharedCandidates(defs, chains, share = 0.5) {
+  const sellers = new Map();  // barcode → how many chains sell it
+  for (const { items } of chains) for (const code of new Set(Object.keys(items).map(barcode))) if (code) sellers.set(code, (sellers.get(code) || 0) + 1);
+  const byCode = new Map();   // barcode → Map(def index → [amount, how many chains matched it])
+  chains.forEach(({ cands }) => cands.forEach((list, i) => { for (const b of new Set(list.map(([code]) => barcode(code)))) { if (!b) continue;
+    let m = byCode.get(b); if (!m) byCode.set(b, m = new Map()); const e = m.get(i);
+    if (e) e[1]++; else m.set(i, [list.find(([code]) => barcode(code) === b)[1], 1]); } }));
+  for (const [b, m] of byCode) for (const [i, [, n]] of m) if (n < 2 || n < share * sellers.get(b)) m.delete(i);
+  let added = 0;
+  for (const { items, cands } of chains) {
+    const have = cands.map(list => new Set(list.map(([code]) => code)));
+    for (const [code, it] of Object.entries(items)) {
+      const m = byCode.get(barcode(code)); if (!m) continue;
+      for (const [i, [other]] of m) {
+        if (have[i].has(code)) continue;
+        const def = defs[i], n = clean(it[0]);
+        if (compile(def).x.some(r => r.test(n))) continue;
+        const a = amount(it, def.by, def.std, def.bare) || other;
+        if (def.size && (a < def.size[0] || a > def.size[1])) continue;
+        if (def.single && packs(it) > 1) continue;
+        if (def.multi && packs(it) < 2) continue;
+        cands[i].push([code, a]); have[i].add(code); added++;
+      }
+    }
+  }
+  return added;
+}
+
 // the branch's price for a product: the cheapest item per unit, times the standard amount
 // sales: the branch's {code: [price per item, how many to buy, the sale's words, club?]} (job.mjs); a sale price counts like a
 // price, and the result keeps the sale ({regular, qty, desc, kind}) so the app can say "במבצע, 3 ב-10" or "מחיר מועדון"
